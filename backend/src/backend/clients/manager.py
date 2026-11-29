@@ -4,7 +4,6 @@ import structlog
 
 from backend.database.schema import apply_schema
 
-from .llm import close_openai
 from .postgres import close_db_connections, get_pool
 
 log = structlog.get_logger(__name__)
@@ -22,6 +21,5 @@ async def close_clients() -> None:
     """Close all external service clients concurrently."""
     await asyncio.gather(
         close_db_connections(),
-        close_openai(),
         return_exceptions=True,
     )

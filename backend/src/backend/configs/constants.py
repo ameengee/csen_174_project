@@ -20,7 +20,6 @@ DB_RETRIES = 3
 # Profile intake
 # -----------------------------
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # LinkedIn profile PDFs are well under this
-PROFILE_ANALYSIS_MAX_TOKENS = 16000
 
 # -----------------------------
 # Job search
@@ -28,8 +27,8 @@ PROFILE_ANALYSIS_MAX_TOKENS = 16000
 JOB_SOURCE_TIMEOUT = 30.0  # seconds per download
 MAX_COMPANY_BOARDS = 120  # Greenhouse boards fetched for mid/senior roles
 MAX_SEARCH_CANDIDATES = 1200  # jobs sent to the model after keyword filtering
-CLASSIFY_BATCH_SIZE = 100  # jobs per model call; smaller batches finish faster in parallel
-CLASSIFY_CONCURRENCY = 12
+CLASSIFY_BATCH_SIZE = 300  # jobs per model call; kept large so a search is only a few calls
+CLASSIFY_CONCURRENCY = 4  # Gemini free tier allows ~10 requests per minute
 MAX_JOBS_PER_ROLE = 100
 ADZUNA_COUNTRY = "us"
 ADZUNA_RESULTS_PER_PAGE = 50  # Adzuna's maximum

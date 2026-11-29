@@ -8,7 +8,7 @@ FastAPI service for the CSEN 174 project.
 
 ```bash
 cd backend
-cp docker/env/.env.example docker/env/.env.local   # then set OPENAI_API_KEY in it
+cp docker/env/.env.example docker/env/.env.local   # then set GEMINI_API_KEY in it
 docker compose up --build                          # Ctrl+C to stop; `docker compose down` to remove
 curl http://localhost:8001/healthz
 ```

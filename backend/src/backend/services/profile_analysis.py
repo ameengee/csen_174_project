@@ -1,18 +1,10 @@
-import asyncio
 import base64
-import json
-import os
 from typing import Any, Literal
 
-import google.generativeai as genai
 import structlog
-from openai import APIError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
-from backend.clients import get_openai
-from backend.configs.constants import PROFILE_ANALYSIS_MAX_TOKENS
-from backend.configs.exceptions import UpstreamError
-from backend.configs.settings import get_settings
+from backend.clients import gemini_json
 
 log = structlog.get_logger(__name__)
 
@@ -135,91 +127,18 @@ def _to_gemini_parts(content: list[dict[str, Any]], notes: str | None) -> list[A
     if notes:
         parts.append(f"Notes from the person:\n{notes}")
 
-    schema_json = json.dumps(ProfileAnalysis.model_json_schema(), indent=2)
-    parts.append(
-        "Extract my profile and decide which jobs I should look for. "
-        "Return ONLY valid JSON matching this exact JSON schema "
-        "(use null for unknown nullable fields and [] for empty lists):\n"
-        f"{schema_json}"
-    )
+    parts.append("Extract my profile and decide which jobs I should look for.")
     return parts
-
-
-async def _analyze_with_gemini(
-    content: list[dict[str, Any]], notes: str | None, api_key: str
-) -> ProfileAnalysis:
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(
-        "gemini-2.5-flash",
-        system_instruction=SYSTEM_PROMPT,
-    )
-    parts = _to_gemini_parts(content, notes)
-
-    try:
-        response = await asyncio.to_thread(
-            model.generate_content,
-            parts,
-            generation_config={"response_mime_type": "application/json"},
-        )
-        raw_text = (response.text or "").strip()
-        if raw_text.startswith("```"):
-            raw_text = raw_text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-        parsed = ProfileAnalysis.model_validate_json(raw_text)
-    except (ValidationError, ValueError, Exception) as e:
-        log.error("profile_analysis_gemini_error", error_type=type(e).__name__, error=str(e))
-        raise UpstreamError("The profile could not be analyzed right now. Try again.") from e
-
-    log.info("profile_analysis_complete", model="gemini-2.5-flash")
-    return parsed
 
 
 async def analyze_profile(content: list[dict[str, Any]], notes: str | None) -> ProfileAnalysis:
     """Extract a structured profile and a ranked list of job targets."""
-    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-
-    if not openai_key:
-        if gemini_key:
-            return await _analyze_with_gemini(content, notes, gemini_key)
-        raise UpstreamError("No AI API key configured. Set GEMINI_API_KEY or OPENAI_API_KEY.")
-
-    user_content = [*content]
-    if notes:
-        user_content.append({"type": "input_text", "text": f"Notes from the person:\n{notes}"})
-    user_content.append(
-        {
-            "type": "input_text",
-            "text": "Extract my profile and decide which jobs I should look for.",
-        }
+    parts = _to_gemini_parts(content, notes)
+    analysis = await gemini_json(
+        ProfileAnalysis,
+        SYSTEM_PROMPT,
+        parts,
+        "The profile could not be analyzed right now. Try again.",
     )
-
-    try:
-        response = await get_openai().responses.parse(
-            model=get_settings().openai_model,
-            max_output_tokens=PROFILE_ANALYSIS_MAX_TOKENS,
-            reasoning={"effort": "medium"},
-            instructions=SYSTEM_PROMPT,
-            input=[{"role": "user", "content": user_content}],  # type: ignore[list-item,misc]
-            text_format=ProfileAnalysis,
-            store=False,
-        )
-    except APIError as e:
-        log.error("profile_analysis_api_error", error_type=type(e).__name__, error=str(e))
-        raise UpstreamError("The profile could not be analyzed right now. Try again.") from e
-
-    usage = response.usage
-    log.info(
-        "profile_analysis_complete",
-        model=response.model,
-        status=response.status,
-        input_tokens=usage.input_tokens if usage else None,
-        output_tokens=usage.output_tokens if usage else None,
-    )
-    if response.status == "incomplete":
-        reason = response.incomplete_details.reason if response.incomplete_details else None
-        log.warning("profile_analysis_incomplete", reason=reason)
-        raise UpstreamError("The analysis came back incomplete. Try again.")
-    if response.output_parsed is None:
-        # The model refused, or returned no structured output.
-        raise UpstreamError("The profile could not be analyzed.")
-    return response.output_parsed
+    log.info("profile_analysis_complete", job_targets=len(analysis.job_targets))
+    return analysis

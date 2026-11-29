@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # signs login/verify/reset tokens; must be set to a long random value outside local dev
     jwt_secret: str = "local-dev-only-jwt-secret"
 
+    # Gemini, used for profile analysis, job matching, and resume tailoring
+    gemini_api_key: str = ""
+
     # Adzuna job search API (all fields and levels); job search skips Adzuna when unset
     adzuna_app_id: str = ""
     adzuna_api_key: str = ""
@@ -46,8 +49,8 @@ class Settings(BaseSettings):
     # upload rejection gates
     auto_fail_all: bool = False
 
-    # OpenAI model for profile analysis; the API key comes from OPENAI_API_KEY via the SDK
-    openai_model: str = "gpt-5.5"
+    # gemini-2.5-flash is closed to new keys; 3.1-flash-lite is fast (~3s/profile, ~13s/300 jobs)
+    gemini_model: str = "gemini-3.1-flash-lite"
 
     model_config = SettingsConfigDict(
         case_sensitive=False,

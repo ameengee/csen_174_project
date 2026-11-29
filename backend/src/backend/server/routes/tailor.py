@@ -4,6 +4,7 @@ import google.generativeai as genai
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from backend.configs.settings import get_settings
 from backend.server.rate_limit import RateLimit, limiter
 
 router = APIRouter()
@@ -21,7 +22,7 @@ async def tailor_resume(request: Request, req: TailorRequest):
 
     try:
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-2.5-flash")
+        model = genai.GenerativeModel(get_settings().gemini_model)
 
         prompt = f"""
         You are an expert technical recruiter. 

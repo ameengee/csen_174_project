@@ -3,15 +3,14 @@
 import asyncio
 import json
 import re
-from datetime import UTC, datetime, timedelta
 from asyncio.subprocess import PIPE
+from datetime import UTC, datetime, timedelta
 
 import httpx2
 import structlog
-from openai import APIError
 from pydantic import BaseModel, Field
 
-from backend.clients import db_transaction, get_openai
+from backend.clients import db_transaction, gemini_json
 from backend.configs.constants import (
     ADZUNA_KEEP_DAYS,
     ADZUNA_PAGES_PER_ROLE,
@@ -132,17 +131,8 @@ async def _classify(
         f"Preferences:\n{context or 'None stated.'}\n\n"
         f"Postings:\n{job_lines}"
     )
-    response = await get_openai().responses.parse(
-        model=get_settings().openai_model,
-        reasoning={"effort": "low"},
-        instructions=CLASSIFY_PROMPT,
-        input=text,
-        text_format=JobMatches,
-        store=False,
-    )
-    if response.output_parsed is None:
-        raise UpstreamError("The job matching came back empty.")
-    return response.output_parsed.matches
+    result = await gemini_json(JobMatches, CLASSIFY_PROMPT, [text], "The job matching failed.")
+    return result.matches
 
 
 async def _add_adzuna_postings(request: JobSearchRequest) -> None:
@@ -218,7 +208,7 @@ async def search_jobs(request: JobSearchRequest) -> JobSearchResponse:
         async with semaphore:
             try:
                 return await _classify(batch, request.roles, request.context)
-            except (APIError, UpstreamError) as e:
+            except UpstreamError as e:
                 log.error("job_classify_batch_failed", size=len(batch), error=str(e))
                 return []
 
@@ -260,5 +250,7 @@ async def linkedin(request: JobSearchRequest) -> JobSearchResponse:
         group = RoleResults(role="LinkedIn", jobs=jobs)
     except (ValueError, TypeError) as e:
         log.warning("linkedin_search_failed", output=out[-500:])
-        raise UpstreamError("LinkedIn search failed, is Chrome open w/ the extension connected?") from e
+        raise UpstreamError(
+            "LinkedIn search failed, is Chrome open w/ the extension connected?"
+        ) from e
     return JobSearchResponse(level=request.level, jobs_considered=len(jobs), results=[group])
